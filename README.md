@@ -1,6 +1,6 @@
 # mm24blog
 
-A Laravel blog with a local SQLite database. The steps below use Windows PowerShell. The project commands also work on macOS and Linux once the same tools and PHP extensions are installed.
+A Laravel blog that uses MariaDB. Docker Compose runs the database, and PHP runs the application on your computer. The steps below use Windows PowerShell, with alternatives where macOS and Linux differ.
 
 ## 1. Install VS Code and Git
 
@@ -48,12 +48,11 @@ extension=curl
 extension=fileinfo
 extension=mbstring
 extension=openssl
-extension=pdo_sqlite
-extension=sqlite3
+extension=pdo_mysql
 extension=zip
 ```
 
-PDO and the XML modules (`dom`, `libxml`, `xml`, and `xmlwriter`) are included in the standard Windows build. On macOS and Linux, use your PHP distribution's matching extension packages if any of the required modules are missing. Check the active configuration and loaded modules after editing.
+Laravel connects to MariaDB through `pdo_mysql`. PDO and the XML modules (`dom`, `libxml`, `xml`, and `xmlwriter`) are included in the standard Windows build. On macOS and Linux, use your PHP distribution's matching extension packages if any modules are missing. Check the active configuration and loaded modules after editing.
 
 ```sh
 php --ini
@@ -68,28 +67,33 @@ On Windows, run **Composer-Setup.exe** and select `C:\php\php.exe` when asked fo
 composer -V
 ```
 
-## 6. Install Bun and Node.js
+## 6. Install Bun, Node.js, and Docker Compose
 
-Install Bun. In Windows PowerShell, run the official installer below. On macOS or Linux, use the installer for your platform. [Bun installation instructions](https://bun.sh/docs/installation)
+Install Bun. In Windows PowerShell, run the official installer below. On macOS or Linux, use the installer for your platform. [Bun installation instructions](https://bun.com/docs/installation)
 
 ```powershell
 irm https://bun.sh/install.ps1 | iex
 ```
 
-Install **Node.js 24 LTS** for the development tools. Open a new terminal and verify both commands. [Node.js download](https://nodejs.org/en/download)
+Install **Node.js 24 LTS** for the development tools. [Node.js download](https://nodejs.org/en/download)
+
+Install Docker Desktop on Windows or macOS and start it. On Windows, follow the installer prompts to enable WSL 2 if required. On Linux, install Docker Desktop or Docker Engine with the Compose plugin and start Docker. Open a new terminal and verify the tools and the Docker connection. [Docker Desktop installation](https://docs.docker.com/desktop/setup/install/), [Docker Compose installation](https://docs.docker.com/compose/install/)
 
 ```sh
 bun --version
 node --version
+docker compose version
+docker info
 ```
 
 ## 7. Install project dependencies
 
-From the cloned `blog` folder, the one containing `artisan`, run the following commands. Bun creates a local `bun.lock` from the checked-in npm lockfile so Laravel can detect Bun when starting the development server.
+From the cloned `blog` folder, the one containing `artisan`, run the following commands. Keep using this folder for the remaining steps.
 
 ```sh
 composer install
 bun install
+composer check-platform-reqs
 ```
 
 ## 8. Create the local environment file
@@ -106,9 +110,20 @@ On macOS or Linux, use this command.
 cp .env.example .env
 ```
 
-Keep `DB_CONNECTION=sqlite` in `.env` to use the local SQLite database. Keep your local `.env` out of Git.
+The database settings in `.env.example` match the bundled Docker Compose service. If you already have a local `.env` from an earlier version, update its database settings to match the block below and keep your existing `APP_KEY`. Keep your local `.env` out of Git.
+
+```dotenv
+DB_CONNECTION=mariadb
+DB_HOST=127.0.0.1
+DB_PORT=33061
+DB_DATABASE=blog
+DB_USERNAME=root
+DB_PASSWORD=example
+```
 
 ## 9. Generate the application key
+
+Run this on a fresh setup when `APP_KEY` is empty.
 
 ```sh
 php artisan key:generate
@@ -118,14 +133,27 @@ This writes a new `APP_KEY` to `.env`.
 
 ## 10. Create and migrate the database
 
-From the project root, create the SQLite file if it is missing, then run the migrations. The file and database tables live locally under `database/`.
+Start the MariaDB service. On first startup, MariaDB creates the `blog` database and stores it in the named Docker volume.
 
 ```sh
-php -r "if (!file_exists('database/database.sqlite')) { touch('database/database.sqlite'); }"
-php artisan migrate
+docker compose up -d db
+docker compose logs -f db
 ```
 
-If migration reports `could not find driver`, check that `pdo_sqlite` appears in the output of `php -m` and rerun the migration.
+Wait for MariaDB to report that it is ready for connections on port 3306, then press **Ctrl+C** to exit the log view. The container keeps running. Laravel connects from your computer through port 33061. Clear any cached configuration, then create the tables.
+
+```sh
+php artisan config:clear
+php artisan migrate
+php artisan migrate:status
+```
+
+If migration reports `could not find driver`, verify that `pdo_mysql` appears in the output of `php -m`. If it reports a refused connection, check the database container and confirm it is ready before retrying.
+
+```sh
+docker compose ps db
+docker compose logs --tail=50 db
+```
 
 ## 11. Start the blog
 
@@ -134,3 +162,9 @@ composer run dev
 ```
 
 Keep the terminal open and visit [http://localhost:8000](http://localhost:8000). The blog is running when the page loads and its styles are visible. If port 8000 is busy, use the address printed by the server. Press **Ctrl+C** in the terminal to stop the development processes.
+
+To stop MariaDB while keeping its data, run the following command. Start it again with the command in step 10 before your next session.
+
+```sh
+docker compose stop db
+```
